@@ -12,7 +12,7 @@
       "name": "ea-pipeline-teardown",
       "source": "./",
       "description": "Pipeline teardown from a CRM deals export: stage conversion, stuck deals, data-hygiene score and the 3 biggest leaks.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "productivity"
     }
   ]

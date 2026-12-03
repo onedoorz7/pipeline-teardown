@@ -1,6 +1,6 @@
 # Pipeline Teardown
 
-_`sample-hubspot-deals.csv` · 140 deals · measured on 2026-12-02 · Pipeline Teardown v1.0.0_
+_`sample-hubspot-deals.csv` · 140 deals · measured on 2026-12-02 · Pipeline Teardown v1.1.0_
 
 ## Headline numbers
 

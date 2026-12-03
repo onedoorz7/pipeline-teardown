@@ -1,0 +1,8 @@
+Deal - ID,Deal - Title,Deal - Value,Deal - Currency of Value,Deal - Organization,Deal - Pipeline,Deal - Stage,Deal - Status,Deal - Owner,Deal - Deal created,Deal - Expected close date,Deal - Won time,Deal - Lost time,Deal - Close time,Deal - Last activity date,Deal - Lost reason
+1,Northwind deal,12000,EUR,Northwind,Sales,Qualified,Open,Ana Ruiz,2026-09-01 10:00:00,2026-12-20,,,,2026-11-28,
+2,Bluebird deal,8000,EUR,Bluebird,Sales,Demo Scheduled,Open,Ana Ruiz,2026-08-03 09:12:44,2026-10-15,,,,2026-09-02,
+3,Orbit deal,20000,EUR,Orbit,Sales,Negotiations Started,Won,Ben Katz,2026-06-01 08:00:00,2026-09-20,2026-09-18 16:20:00,,2026-09-18 16:20:00,2026-09-18,
+4,Kite deal,5000,EUR,Kite,Sales,Qualified,Lost,Ana Ruiz,2026-05-01 08:00:00,2026-07-01,,2026-07-02 11:00:00,2026-07-02 11:00:00,2026-07-01,Price
+5,Lumen deal,9000,EUR,Lumen,Sales,Proposal Made,Lost,Ben Katz,2026-05-11 08:00:00,2026-08-01,,2026-07-20 11:00:00,2026-07-20 11:00:00,2026-07-19,
+6,Atlas deal,15000,EUR,Atlas,Sales,Proposal Made,Won,Ben Katz,2026-04-10 08:00:00,2026-07-01,2026-06-15 12:00:00,,2026-06-15 12:00:00,2026-06-15,
+7,Old deal,3000,EUR,Old,Sales,Lead In,Deleted,Ana Ruiz,2026-01-10 08:00:00,,,,,,

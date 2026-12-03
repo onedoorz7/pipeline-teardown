@@ -1,0 +1,14 @@
+"All Opportunities"
+"Filtered By:"
+"  Show: All opportunities"
+
+"Opportunity Name","Account Name","Stage","Amount","Created Date","Close Date","Opportunity Owner","Last Activity","Won","Closed","Loss Reason"
+"Acme renewal","Acme, Inc.","Prospecting","USD 10,000.00","9/1/2026","12/20/2026","Jo Lee","11/25/2026","0","0",""
+"Beta expansion","Beta","Closed Won","USD 25,000.00","6/1/2026","10/1/2026","Jo Lee","10/1/2026","1","1",""
+"Gamma new","Gamma","Closed Lost","USD 5,000.00","5/1/2026","8/1/2026","Kim Park","7/1/2026","0","1","No budget"
+"Delta new","Delta","Negotiation/Review","USD 40,000.00","4/1/2026","9/30/2026","Kim Park","8/1/2026","0","0",""
+
+"Grand Totals (4 records)","","","USD 80,000.00"
+
+"Confidential Information - Do Not Distribute"
+"Copyright (c) 2000-2026 salesforce.com, inc. All rights reserved."

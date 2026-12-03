@@ -1,7 +1,7 @@
 {
   "name": "ea-pipeline-teardown",
   "displayName": "Pipeline Teardown",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Turn a CRM deals export (HubSpot, Pipedrive, Salesforce, Attio or a spreadsheet) into a pipeline teardown: stage conversion, stuck deals, a data-hygiene score and the 3 biggest leaks with fixes. Runs locally.",
   "author": {
     "name": "EA Analytics",

@@ -33,7 +33,7 @@ import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 NUDGE_URL = "https://ea-analytics.com/contact?utm_source=pipeline-teardown&utm_medium=skill#book"
 
 # ----------------------------------------------------------------------------
@@ -41,38 +41,56 @@ NUDGE_URL = "https://ea-analytics.com/contact?utm_source=pipeline-teardown&utm_m
 # ----------------------------------------------------------------------------
 
 ALIASES = {
-    "name": ["deal name", "deal title", "title", "opportunity name", "opportunity", "name", "deal", "record name", "company", "company name", "account name", "account"],
-    "stage": ["deal stage", "stage", "dealstage", "opportunity stage", "stage name", "sales stage", "pipeline stage"],
+    "name": ["deal name", "dealname", "deal title", "title", "opportunity name", "opportunity", "name", "deal",
+             "record name", "company", "company name", "account name", "account"],
+    # Labels first: HubSpot API exports carry stage IDs in "dealstage" and the readable name in a label column.
+    "stage": ["deal stage label", "dealstage label", "stage label", "deal stage", "stage", "dealstage",
+              "opportunity stage", "stage name", "sales stage", "pipeline stage"],
     "amount": ["amount", "deal value", "value", "deal amount", "opportunity amount", "amount in company currency",
-               "annual contract value", "acv", "arr", "total contract value", "tcv", "expected revenue", "deal size",
-               "weighted amount"],
-    "created": ["create date", "created date", "deal created", "created at", "created", "date created", "add time",
-                "deal created on", "creation date", "created time", "created on"],
-    "close": ["close date", "closed date", "expected close date", "deal close date", "close time", "won time",
-              "closing date", "target close date", "estimated close date"],
-    "owner": ["deal owner", "owner", "opportunity owner", "assigned to", "sales rep", "account executive",
-              "owner name", "user", "rep"],
-    "activity": ["last activity date", "last activity", "last contacted", "last engagement date", "last activity date time",
-                 "last activity at", "last interaction", "last touch", "next activity date", "last modified date",
-                 "last modified", "updated at", "update time", "modified date", "last updated"],
-    "status": ["status", "deal status", "outcome", "is won", "won", "result"],
+               "amount in home currency", "annual contract value", "acv", "arr", "total contract value", "tcv",
+               "expected revenue", "deal size", "weighted amount"],
+    "created": ["create date", "createdate", "created date", "deal created", "created at", "createdat", "created",
+                "date created", "add time", "deal created on", "creation date", "created time", "created on"],
+    "close": ["close date", "closedate", "closed date", "expected close date", "deal close date", "closing date",
+              "target close date", "estimated close date"],
+    "closed_at": ["won time", "close time", "closed time", "actual close date", "date closed", "closed won date",
+                  "hs closed won date"],
+    "owner": ["deal owner", "owner name", "opportunity owner", "owner", "assigned to", "sales rep",
+              "account executive", "user", "rep", "deal owner name", "hubspot owner id"],
+    "activity": ["last activity date", "last activity", "last contacted", "notes last contacted", "last engagement date",
+                 "last activity date time", "last activity at", "hs last activity date", "last interaction",
+                 "last touch", "notes last updated", "last modified date", "last modified", "hs lastmodifieddate",
+                 "lastmodifieddate", "updated at", "updatedat", "update time", "modified date", "last updated"],
+    "status": ["status", "deal status", "outcome", "is won", "won", "hs is closed won", "is closed won", "result"],
+    "is_closed": ["closed", "is closed", "hs is closed"],
     "lost_reason": ["closed lost reason", "lost reason", "loss reason", "reason lost", "closed lost reason category"],
-    "pipeline": ["pipeline", "deal pipeline", "sales pipeline"],
+    "pipeline": ["pipeline label", "pipeline", "deal pipeline", "sales pipeline"],
+    "age": ["age", "age days", "deal age", "days open", "opportunity age"],
 }
 # Activity columns that describe edits rather than real activity: used only as a fallback.
-WEAK_ACTIVITY = {"last modified date", "last modified", "updated at", "update time", "modified date", "last updated"}
+WEAK_ACTIVITY = {"notes last updated", "last modified date", "last modified", "hs lastmodifieddate", "lastmodifieddate",
+                 "updated at", "updatedat", "update time", "modified date", "last updated"}
+WON_FLAG_COLS = {"is won", "won", "hs is closed won", "is closed won"}
 
 STAGE_ENTRY_RE = re.compile(r"^date entered\s*[\"'“”]?(.+?)[\"'“”]?\s*$", re.I)
+STAGE_ENTRY_ID_RE = re.compile(r"^(?:hs v2 |hs )?date entered (\w+)$")  # HubSpot API: hs_v2_date_entered_<stage id>
+FOOTER_RE = re.compile(r"^(grand totals?|totals?|sum|avg|average|count|confidential|generated by|copyright|"
+                       r"filtered by|\(c\)|©)", re.I)
 
 
 def norm(h):
-    h = (h or "").strip().lower().replace("﻿", "")
+    h = str(h or "").strip().lower().replace("﻿", "")
     h = re.sub(r"^(deal|opportunity|record)\s*[-–:]\s*", r"\1 ", h)  # Pipedrive "Deal - Stage"
     h = re.sub(r"[^a-z0-9]+", " ", h).strip()
     return h
 
 
-def detect_columns(headers, overrides):
+def _alias_hits(row):
+    every = {a for al in ALIASES.values() for a in al}
+    return sum(1 for c in row if norm(c) in every or STAGE_ENTRY_RE.match(str(c or "").strip()))
+
+
+def detect_columns(headers, overrides, rows=()):
     found, used = {}, set()
     normalized = {h: norm(h) for h in headers}
     for field, col in overrides.items():
@@ -80,28 +98,134 @@ def detect_columns(headers, overrides):
             raise SystemExit(f"--map {field}={col!r}: no such column. Columns are: {', '.join(headers)}")
         found[field] = col
         used.add(col)
+
+    def filled(h):
+        return not rows or any(str(r.get(h) or "").strip() for r in rows)
+
     for field, aliases in ALIASES.items():
-        if field in found:
-            continue
-        for alias in aliases:  # alias order = preference
-            for h in headers:
-                if h in used:
-                    continue
-                n = normalized[h]
-                if n == alias or n == "deal " + alias or n == "opportunity " + alias:
-                    found[field] = h
-                    used.add(h)
-                    break
-            if field in found:
-                break
-    # Stage entry columns (HubSpot "Date entered 'Stage (Pipeline)'")
-    entries = {}
+        for need_filled in (True, False):  # prefer columns with data; fall back to an empty one so hygiene can flag it
+          if field in found or (not need_filled and field in ("activity", "amount", "created", "close", "closed_at", "age")):
+              continue
+          for alias in aliases:  # alias order = preference
+              for h in headers:
+                  if h in used or (need_filled and not filled(h)):
+                      continue
+                  n = normalized[h]
+                  if n == alias or n == "deal " + alias or n == "opportunity " + alias:
+                      found[field] = h
+                      used.add(h)
+                      break
+              if field in found:
+                  break
+    # Stage-entry columns. UI exports: Date entered "Stage (Pipeline)". API exports: hs_v2_date_entered_<id>.
+    entries = defaultdict(list)
+    id_entries = {}
     for h in headers:
-        m = STAGE_ENTRY_RE.match(h.strip())
+        m = STAGE_ENTRY_RE.match(str(h).strip())
         if m:
-            label = re.sub(r"\s*\([^)]*\)\s*$", "", m.group(1)).strip()
-            entries[label] = h
-    return found, entries
+            entries[re.sub(r"\s*\([^)]*\)\s*$", "", m.group(1)).strip()].append(h)
+            continue
+        m = STAGE_ENTRY_ID_RE.match(normalized[h])
+        if m and m.group(1) != "current stage" and not normalized[h].endswith("current stage"):
+            id_entries[m.group(1)] = h
+    return found, entries, id_entries
+
+
+def stage_id_labels(headers, rows, cols, labels_file=None):
+    """Map HubSpot stage IDs to names, from an ID column + label column pair in the file, or a pipelines CSV."""
+    mapping = {}
+    if labels_file:
+        with open(labels_file, encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                k = {norm(x): x for x in r}
+                sid = r.get(k.get("stage id", ""), "") or r.get(k.get("id", ""), "")
+                lab = r.get(k.get("stage label", ""), "") or r.get(k.get("label", ""), "")
+                if sid and lab:
+                    mapping[str(sid).strip()] = lab.strip()
+    id_col = next((h for h in headers if norm(h) == "dealstage"), None)
+    lab_col = cols.get("stage")
+    if id_col and lab_col and id_col != lab_col:
+        for r in rows:
+            sid, lab = str(r.get(id_col) or "").strip(), str(r.get(lab_col) or "").strip()
+            if sid and lab:
+                mapping.setdefault(sid, lab)
+    return mapping
+
+
+def read_table(path, sheet=None):
+    """Return (headers, rows as dicts) from a CSV or XLSX file, skipping report titles, filters and totals."""
+    if path.lower().endswith((".xlsx", ".xlsm")):
+        try:
+            import openpyxl  # optional
+        except ImportError:
+            raise SystemExit("Reading .xlsx needs openpyxl (pip install openpyxl), or save the sheet as CSV.")
+        import warnings
+        warnings.filterwarnings("ignore")
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        sheets = [wb[sheet]] if sheet else wb.worksheets
+        best = None
+        for ws in sheets:
+            grid = [[("" if v is None else v.isoformat() if hasattr(v, "isoformat") else
+                      (str(int(v)) if isinstance(v, float) and v.is_integer() else str(v))) for v in r]
+                    for r in ws.iter_rows(values_only=True)]
+            h = _header_index(grid)
+            if h is not None and (best is None or h[1] > best[2]):
+                best = (grid, h[0], h[1])
+        if not best:
+            raise SystemExit("Could not find a header row with deal columns in this workbook.")
+        grid, hi = best[0], best[1]
+    else:
+        raw = open(path, "rb").read()
+        text = None
+        for enc in ("utf-8-sig", "utf-16", "cp1252", "latin-1"):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        grid, hi = _csv_grid(text)
+    return _grid_to_rows(grid, hi)
+
+
+def _csv_grid(text):
+    sample = text[:8192]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+    except csv.Error:
+        dialect = csv.excel
+    grid = list(csv.reader(io.StringIO(text), dialect))
+    h = _header_index(grid)
+    return grid, (h[0] if h else 0)
+
+
+def _header_index(grid):
+    best = None
+    for i, row in enumerate(grid[:40]):
+        hits = _alias_hits(row)
+        if hits >= 2 and (best is None or hits > best[1]):
+            best = (i, hits)
+    return best
+
+
+def _grid_to_rows(grid, hi):
+    header = [str(c).strip() for c in grid[hi]]
+    keep = [j for j, c in enumerate(header) if c]  # drop unnamed (often empty leading) columns
+    seen = Counter()
+    names = []
+    for j in keep:
+        seen[header[j]] += 1
+        names.append(header[j] if seen[header[j]] == 1 else f"{header[j]} ({seen[header[j]]})")
+    rows = []
+    for r in grid[hi + 1:]:
+        vals = [str(r[j]).strip() if j < len(r) and r[j] is not None else "" for j in keep]
+        if not any(vals):
+            continue
+        first = next((v for v in (str(x).strip() for x in r) if v), "")
+        if FOOTER_RE.match(first) and sum(1 for v in vals if v) <= 3:
+            continue
+        rows.append(dict(zip(names, vals)))
+    return names, rows
+
 
 
 # ----------------------------------------------------------------------------
@@ -110,7 +234,7 @@ def detect_columns(headers, overrides):
 
 DATE_FORMATS = ["%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y/%m/%d",
                 "%m/%d/%Y", "%m/%d/%Y %H:%M", "%m/%d/%Y %I:%M %p", "%m/%d/%y", "%d/%m/%Y", "%d/%m/%Y %H:%M",
-                "%d/%m/%y", "%d.%m.%Y", "%d.%m.%Y %H:%M", "%d-%m-%Y", "%b %d, %Y", "%d %b %Y", "%B %d, %Y"]
+                "%d/%m/%y", "%d/%m/%Y, %H:%M", "%m/%d/%Y, %I:%M %p", "%d.%m.%Y", "%d.%m.%Y %H:%M", "%d-%m-%Y", "%b %d, %Y", "%d %b %Y", "%B %d, %Y"]
 
 
 def _try(fmt, s):
@@ -193,92 +317,107 @@ def guess_currency(values):
 # Deal model
 # ----------------------------------------------------------------------------
 
-WON_WORDS = re.compile(r"\b(closed\s*won|won|signed|customer|closed\s*-\s*won)\b", re.I)
-LOST_WORDS = re.compile(r"\b(closed\s*lost|lost|disqualified|churned|dead|rejected|closed\s*-\s*lost|no\s*decision)\b", re.I)
+WON_WORDS = re.compile(r"\b(closed\s*won|won|signed|customer|churned|closed\s*-\s*won)\b", re.I)
+LOST_WORDS = re.compile(r"\b(closed\s*lost|lost|disqualified|dead|rejected|closed\s*-\s*lost|no\s*decision)\b", re.I)
 
 STAGE_RANKS = [
     (re.compile(r"lead|new|inbound|prospect|mql|sql|backlog|cold", re.I), 1),
-    (re.compile(r"contact|qualif|discover|intro|first call|connect|outreach|engaged", re.I), 2),
+    (re.compile(r"contact|qualif|discover|intro|first call|connect|outreach|engaged|interest", re.I), 2),
     (re.compile(r"meeting|demo|appointment|scheduled|presentation|evaluation|trial|pilot|poc|solution", re.I), 3),
     (re.compile(r"proposal|quote|pricing|offer|business case|sow", re.I), 4),
-    (re.compile(r"negotiat|contract|legal|commit|decision|verbal|procurement|closing|signature", re.I), 5),
+    (re.compile(r"negotiat|contract|legal|commit|decision|verbal|procurement|closing|signature|accepted|register", re.I), 5),
+    (re.compile(r"install|onboard|implement|kick.?off|activat|live|set ?up|debit|invoice", re.I), 6),
 ]
 
 
 def status_of(row, cols):
     raw = (row.get(cols["status"], "") if "status" in cols else "").strip().lower()
+    closed_raw = (row.get(cols["is_closed"], "") if "is_closed" in cols else "").strip().lower()
+    stage = row.get(cols.get("stage", ""), "") or ""
     if raw in ("won", "true", "yes", "1", "closed won", "win"):
         return "won"
     if raw in ("lost", "closed lost", "loss"):
         return "lost"
+    if raw in ("deleted",):
+        return "deleted"
     if raw in ("open", "active", "in progress"):
         return "open"
-    if "status" in cols and norm(cols["status"]) in ("is won", "won") and raw in ("false", "no", "0"):
-        stage_txt = row.get(cols.get("stage", ""), "")
-        return "lost" if LOST_WORDS.search(stage_txt or "") else "open"
-    stage = row.get(cols.get("stage", ""), "") or ""
+    if "status" in cols and norm(cols["status"]) in WON_FLAG_COLS and raw in ("false", "no", "0", ""):
+        if closed_raw in ("true", "yes", "1"):
+            return "lost"
+        if closed_raw in ("false", "no", "0"):
+            return "open"
     if LOST_WORDS.search(stage):
         return "lost"
     if WON_WORDS.search(stage):
         return "won"
-    if raw in ("deleted",):
-        return "deleted"
     return "open"
 
 
-def load(path_or_text, overrides, is_text=False):
+def load(source, overrides, is_text=False, sheet=None, stage_labels=None, today=None):
     if is_text:
-        f = io.StringIO(path_or_text)
+        grid, hi = _csv_grid(source)
+        headers, rows = _grid_to_rows(grid, hi)
     else:
-        raw = open(path_or_text, "rb").read()
-        for enc in ("utf-8-sig", "utf-16", "cp1252", "latin-1"):
-            try:
-                text = raw.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        f = io.StringIO(text)
-    sample = f.read(4096)
-    f.seek(0)
-    try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
-    except csv.Error:
-        dialect = csv.excel
-    reader = csv.DictReader(f, dialect=dialect)
-    headers = [h for h in (reader.fieldnames or []) if h is not None]
-    rows = [r for r in reader if any((v or "").strip() for v in r.values() if isinstance(v, str))]
-    cols, entries = detect_columns(headers, overrides)
+        headers, rows = read_table(source, sheet)
+    cols, entries, id_entries = detect_columns(headers, overrides, rows)
     if "stage" not in cols and "status" not in cols:
         raise SystemExit("Could not find a stage or status column. Use --map stage=\"Your Column\". "
                          f"Columns found: {', '.join(headers)}")
+    if id_entries:
+        labels = stage_id_labels(headers, rows, cols, stage_labels)
+        for sid, h in id_entries.items():
+            if sid in labels:
+                entries[labels[sid]].append(h)
     fmts = {}
-    for field in ("created", "close", "activity"):
+    for field in ("created", "close", "closed_at", "activity"):
         if field in cols:
             fmts[field] = pick_date_format([r.get(cols[field], "") for r in rows])
-    entry_fmts = {lab: pick_date_format([r.get(h, "") for r in rows]) for lab, h in entries.items()}
+    entry_fmts = {h: pick_date_format([r.get(h, "") for r in rows]) for hs in entries.values() for h in hs}
     currency = guess_currency([r.get(cols["amount"], "") for r in rows]) if "amount" in cols else ""
-    cur_col = next((h for h in headers if norm(h) in ("currency", "deal currency", "opportunity currency", "currency code")), None)
+    cur_col = next((h for h in headers if norm(h) in ("currency", "deal currency", "opportunity currency", "currency code",
+                                                      "deal currency of value", "currency of value",
+                                                      "deal currency code", "opportunity currency code")), None)
     if not currency and cur_col:
         currency = guess_currency([r.get(cur_col, "") for r in rows])
+
+    def get(r, f):
+        return (r.get(cols[f], "") or "").strip() if f in cols else ""
+
     deals = []
     for i, r in enumerate(rows):
+        if not get(r, "stage") and not get(r, "status") and not get(r, "name"):
+            continue
+        entered = {}
+        for lab, hs in entries.items():
+            ds = [parse_date(r.get(h, ""), entry_fmts[h]) for h in hs]
+            ds = [d for d in ds if d]
+            if ds:
+                entered[lab] = min(ds)
+        created = parse_date(get(r, "created"), fmts.get("created")) if "created" in cols else None
+        if not created and "age" in cols and today:
+            age = parse_amount(get(r, "age"))
+            created = today - timedelta(days=int(age)) if age is not None and age >= 0 else None
         d = {
-            "name": (r.get(cols["name"], "") if "name" in cols else "").strip() or f"Deal #{i + 1}",
-            "stage": (r.get(cols["stage"], "") if "stage" in cols else "").strip() or "(no stage)",
-            "amount": parse_amount(r.get(cols["amount"], "")) if "amount" in cols else None,
-            "created": parse_date(r.get(cols["created"], ""), fmts.get("created")) if "created" in cols else None,
-            "close": parse_date(r.get(cols["close"], ""), fmts.get("close")) if "close" in cols else None,
-            "owner": (r.get(cols["owner"], "") if "owner" in cols else "").strip(),
-            "activity": parse_date(r.get(cols["activity"], ""), fmts.get("activity")) if "activity" in cols else None,
-            "lost_reason": (r.get(cols["lost_reason"], "") if "lost_reason" in cols else "").strip(),
-            "pipeline": (r.get(cols["pipeline"], "") if "pipeline" in cols else "").strip(),
-            "entered": {lab: parse_date(r.get(h, ""), entry_fmts[lab]) for lab, h in entries.items()},
+            "name": get(r, "name") or f"Deal #{i + 1}",
+            "stage": get(r, "stage") or "(no stage)",
+            "amount": parse_amount(get(r, "amount")) if "amount" in cols else None,
+            "created": created,
+            "close": parse_date(get(r, "close"), fmts.get("close")) if "close" in cols else None,
+            "closed_at": parse_date(get(r, "closed_at"), fmts.get("closed_at")) if "closed_at" in cols else None,
+            "owner": get(r, "owner"),
+            "activity": parse_date(get(r, "activity"), fmts.get("activity")) if "activity" in cols else None,
+            "lost_reason": get(r, "lost_reason"),
+            "pipeline": get(r, "pipeline"),
+            "entered": entered,
         }
         d["status"] = status_of(r, cols)
         if d["status"] == "deleted":
             continue
         deals.append(d)
-    return deals, cols, entries, headers, currency
+    if "age" in cols and "created" not in cols:
+        cols["created"] = cols["age"] + " (today minus age)"
+    return deals, cols, dict(entries), headers, currency
 
 
 # ----------------------------------------------------------------------------
@@ -339,8 +478,13 @@ def order_stages(deals, explicit, entries):
                 offs[lab] = statistics.median(ds)
         entry_order = [lab for lab in sorted(offs, key=lambda k: (offs[k], stage_rank(k)))
                        if not WON_WORDS.search(lab) and not LOST_WORDS.search(lab)]
-        rest = [s for s in open_stages if s not in entry_order]
-        return entry_order + sorted(rest, key=stage_rank), "stage history"
+        distinct = len({offs[k] for k in entry_order})
+        if len(entry_order) >= 2 and distinct >= max(2, len(entry_order) // 2):
+            rest = [s for s in open_stages if s not in entry_order]
+            return entry_order + sorted(rest, key=stage_rank), "stage history"
+        # Entry dates look bulk-imported (every stage entered on the same day), so they can't tell the order.
+        names = sorted(set(entry_order) | set(open_stages), key=lambda s: (stage_rank(s), s))
+        return names, "guessed from stage names (the stage dates look bulk-imported)"
     return sorted(open_stages, key=lambda s: (stage_rank(s), s)), "guessed from stage names"
 
 
@@ -351,6 +495,9 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
     has = {k: k in cols for k in ("amount", "created", "close", "owner", "activity", "lost_reason")}
     activity_weak = has["activity"] and norm(cols["activity"]) in WEAK_ACTIVITY
 
+    stages, order_src = order_stages(deals, stage_order_arg, entries)
+    if "bulk" in order_src:
+        entries = {}  # stage dates were set by an import, so they say nothing about real movement
     for d in deals:
         d["age"] = (today - d["created"]).days if d["created"] else None
         d["idle"] = (today - d["activity"]).days if d["activity"] else None
@@ -361,10 +508,10 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
     closed = len(won) + len(lost)
     win_rate = len(won) / closed if closed else None
     won_amounts = [d["amount"] for d in won if d["amount"]]
-    cycle = [(d["close"] - d["created"]).days for d in won if d["close"] and d["created"] and d["close"] >= d["created"]]
+    def end(d):
+        return d.get("closed_at") or d["close"]
+    cycle = [(end(d) - d["created"]).days for d in won if end(d) and d["created"] and end(d) >= d["created"]]
     open_value = sum(d["amount"] or 0 for d in open_)
-
-    stages, order_src = order_stages(deals, stage_order_arg, entries)
 
     # --- snapshot of open pipeline by stage
     by_stage = []
@@ -424,6 +571,7 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
             reasons.append(f"{ref} days in this stage (typical: {m:.0f})")
         if long_cycle and d["age"] is not None and d["age"] > max(long_cycle, 60):
             reasons.append(f"open {d['age']} days, over 2x a typical won cycle")
+        d["_reasons"] = reasons
         if reasons:
             stuck.append({**d, "reasons": reasons})
     stuck.sort(key=lambda d: (-(d["amount"] or 0), -len(d["reasons"])))
@@ -455,11 +603,13 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
     # --- leak candidates, ranked by value at risk (share of open pipeline) with a floor for count-based issues
     leaks = []
     avg_won = statistics.mean(won_amounts) if won_amounts else (statistics.mean([d["amount"] for d in open_ if d["amount"]]) if any(d["amount"] for d in open_) else 0)
+    if not avg_won:
+        avg_won = 1  # no amounts in the export: rank leaks by deal count instead
     past_due = [d for d in open_ if d["close"] and d["close"] < today]
     if past_due:
         v = sum(d["amount"] or 0 for d in past_due)
         leaks.append({"key": "past_due", "ids": {id(d) for d in past_due}, "impact": v or len(past_due) * avg_won,
-                      "title": f"{deals_n(len(past_due))} ({money(v, currency)}) " + ("has" if len(past_due) == 1 else "have") + " a close date in the past",
+                      "title": f"{deals_n(len(past_due))}" + (f" ({money(v, currency)})" if v else "") + " " + ("has" if len(past_due) == 1 else "have") + " a close date in the past",
                       "why": "The forecast counts these as closing, but the date already passed. Either they slipped or they are dead, and either way the forecast is overstated.",
                       "fix": "In one 30-minute review, give each a new close date with a next step, or mark it lost with a reason."})
     if has["activity"]:
@@ -467,7 +617,7 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
         if stale:
             v = sum(d["amount"] or 0 for d in stale)
             leaks.append({"key": "stale", "ids": {id(d) for d in stale}, "impact": (v or len(stale) * avg_won) * 0.9,
-                          "title": f"{deals_n(len(stale))} ({money(v, currency)}) had no activity for {stale_days}+ days",
+                          "title": f"{deals_n(len(stale))}" + (f" ({money(v, currency)})" if v else "") + (f" weren't updated for {stale_days}+ days" if activity_weak else f" had no activity for {stale_days}+ days"),
                           "why": "Deals that go quiet rarely come back on their own. This is the pipeline you think you have but don't.",
                           "fix": "Send one real next-step message to each this week. Close out anything with no reply in 2 weeks."})
     no_amount = [d for d in open_ if not d["amount"]]
@@ -492,7 +642,7 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
         if zombies:
             v = sum(d["amount"] or 0 for d in zombies)
             leaks.append({"key": "zombies", "ids": {id(d) for d in zombies}, "impact": (v or len(zombies) * avg_won) * 0.7,
-                          "title": f"{deals_n(len(zombies))} ({money(v, currency)}) " + ("is" if len(zombies) == 1 else "are") + f" older than 2x your typical won cycle ({med(cycle):.0f} days)",
+                          "title": f"{deals_n(len(zombies))}" + (f" ({money(v, currency)})" if v else "") + " " + ("is" if len(zombies) == 1 else "are") + f" older than 2x your typical won cycle ({med(cycle):.0f} days)",
                           "why": "Deals this old almost never close. Keeping them open inflates coverage and hides how much new pipeline you really need.",
                           "fix": "Close them as lost with a reason, and keep a 'revive' list if you want to try again next quarter."})
     if by_stage and n_open >= 8:
@@ -543,6 +693,25 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
 
     missing_cols = [f for f in ("amount", "created", "close", "owner", "activity", "lost_reason") if not has[f]]
 
+    # --- per-deal and monthly data for the HTML charts
+    open_deals = []
+    for d in open_:
+        open_deals.append({
+            "name": d["name"], "stage": d["stage"], "amount": d["amount"], "owner": d["owner"],
+            "age": d["age"], "idle": d["idle"], "in_stage": d["in_stage"],
+            "close": d["close"].isoformat() if d["close"] else None,
+            "past_due": bool(d["close"] and d["close"] < today),
+            "reasons": d.get("_reasons", []),
+        })
+    monthly = defaultdict(lambda: {"created": 0, "won": 0, "lost": 0})
+    for d in deals:
+        if d["created"]:
+            monthly[d["created"].strftime("%Y-%m")]["created"] += 1
+        e = d.get("closed_at") or d["close"]
+        if d["status"] in ("won", "lost") and e and e <= today:
+            monthly[e.strftime("%Y-%m")][d["status"]] += 1
+    months = sorted(monthly)[-18:]
+
     return {
         "counts": {"total": len(deals), "open": n_open, "won": len(won), "lost": len(lost)},
         "open_value": open_value, "win_rate": win_rate,
@@ -553,6 +722,7 @@ def analyse(deals, cols, entries, today, stale_days, stage_order_arg, currency):
         "leaks": [{k: v for k, v in l.items() if k != "ids"} for l in chosen],
         "all_leaks": [{k: v for k, v in l.items() if k != "ids"} for l in leaks],
         "missing_cols": missing_cols, "activity_weak": activity_weak,
+        "open_deals": open_deals, "monthly": [{"month": m, **monthly[m]} for m in months],
     }
 
 
@@ -566,10 +736,10 @@ def grade(score):
     return "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D" if score >= 45 else "F"
 
 
-def render(a, cols, entries, source, today, stale_days, cur):
+def render(a, cols, entries, source, today, stale_days, cur, title="Pipeline Teardown", footer=True):
     c = a["counts"]
     L = []
-    L.append("# Pipeline Teardown")
+    L.append(f"# {title}")
     L.append("")
     L.append(f"_{source} · {c['total']} deals · measured on {today.isoformat()} · Pipeline Teardown v{VERSION}_")
     L.append("")
@@ -577,13 +747,15 @@ def render(a, cols, entries, source, today, stale_days, cur):
     L.append("")
     L.append("| | |")
     L.append("|---|---|")
-    L.append(f"| Open deals | {c['open']} ({money(a['open_value'], cur)}) |")
+    L.append(f"| Open deals | {c['open']} ({money(a['open_value'], cur) if a['open_value'] else 'no amounts'}) |")
     L.append(f"| Won / lost | {c['won']} / {c['lost']} |")
     L.append(f"| Win rate (won ÷ closed) | {pct(a['win_rate'])} |")
     L.append(f"| Average won deal | {money(a['avg_won'], cur)} |")
     cyc = "n/a" if a["median_cycle"] is None else f"{a['median_cycle']:.0f} days"
     L.append(f"| Median sales cycle (won) | {cyc} |")
     L.append(f"| Stuck deals | {len(a['stuck'])} |")
+    if c["won"] + c["lost"] == 0:
+        L.append("| Note | No won or lost deals in this export (often a report filtered to open deals), so win rate and cycle length can't be measured. |")
     L.append(f"| Data hygiene score | {a['hygiene'] if a['hygiene'] is not None else 'n/a'}/100 ({grade(a['hygiene'])}) |")
     L.append("")
 
@@ -665,6 +837,8 @@ def render(a, cols, entries, source, today, stale_days, cur):
         L.append("")
         L.append("Not found, so those checks were skipped: " + ", ".join(a["missing_cols"]) + ". Add them to the export for a fuller teardown.")
     L.append("")
+    if not footer:
+        return "\n".join(L) + "\n"
     L.append("---")
     L.append("")
     L.append("Made with **Pipeline Teardown**, a free skill by [EA Analytics](https://ea-analytics.com). "
@@ -736,14 +910,59 @@ def demo_csv(today, seed=7):
 
 # ----------------------------------------------------------------------------
 
+def render_html(reports, source, today, stale_days, cur):
+    """Self-contained interactive HTML report. Loads nothing from the internet."""
+    import os
+    tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_template.html")
+    with open(tpl_path, encoding="utf-8") as f:
+        tpl = f.read()
+    payload = {
+        "source": source.strip("`"), "today": today.isoformat(), "version": VERSION, "currency": cur,
+        "staleDays": stale_days, "nudge": NUDGE_URL.replace("utm_medium=skill", "utm_medium=html-report"),
+        "total": sum(r["a"]["counts"]["total"] for r in reports),
+        "reports": [{"name": r["name"], "cols": r["cols"], "a": _jsonable(r["a"])} for r in reports],
+    }
+    data = json.dumps(payload, default=str).replace("</", "<\\/")
+    return tpl.replace("__DATA__", data)
+
+
+def _jsonable(a):
+    out = {k: v for k, v in a.items() if k not in ("stuck", "all_leaks", "died")}
+    out["died"] = dict(a["died"])
+    out["stuck"] = [{"name": d["name"], "stage": d["stage"], "amount": d["amount"], "owner": d["owner"],
+                     "reasons": d["reasons"]} for d in a["stuck"]]
+    return out
+
+
+def split_pipelines(deals, choice):
+    """Group deals by pipeline. choice: None = each pipeline separately, 'all' = combined, or a pipeline name."""
+    names = Counter(d["pipeline"] for d in deals if d["pipeline"])
+    if choice and choice.lower() == "all" or len(names) <= 1:
+        return [("All deals" if len(names) > 1 else (next(iter(names)) if names else "All deals"), deals)]
+    if choice:
+        sel = [d for d in deals if d["pipeline"].lower() == choice.lower()]
+        if not sel:
+            raise SystemExit(f"--pipeline {choice!r} not found. Pipelines: {', '.join(names)}")
+        return [(choice, sel)]
+    groups = [(n, [d for d in deals if d["pipeline"] == n]) for n, _ in names.most_common()]
+    no_pipe = [d for d in deals if not d["pipeline"]]
+    if no_pipe:
+        groups.append(("(no pipeline)", no_pipe))
+    return groups
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Local health check of a CRM deals export.")
-    p.add_argument("csv", nargs="?", help="deals CSV export")
+    p.add_argument("file", nargs="?", help="deals export: .csv or .xlsx")
     p.add_argument("--out", help="write the Markdown report here (default: print)")
+    p.add_argument("--html", help="also write an interactive HTML report here")
     p.add_argument("--json", help="also write the numbers as JSON here")
     p.add_argument("--today", help="YYYY-MM-DD (default: today)")
     p.add_argument("--stale-days", type=int, default=30)
     p.add_argument("--stage-order")
+    p.add_argument("--pipeline", help="analyse one pipeline by name, or 'all' to combine (default: each separately)")
+    p.add_argument("--sheet", help="worksheet name, for .xlsx files")
+    p.add_argument("--stage-labels", help="CSV mapping stage IDs to names (columns stage_id, stage_label), for HubSpot API exports")
     p.add_argument("--map", action="append", default=[], metavar="FIELD=COLUMN")
     p.add_argument("--currency")
     p.add_argument("--demo", action="store_true", help="run on built-in synthetic data")
@@ -766,33 +985,48 @@ def main(argv=None):
         print(f"Wrote synthetic demo export to {args.write_demo}")
         return
     if args.demo:
-        deals, cols, entries, headers, cur = load(demo_csv(today), overrides, is_text=True)
+        deals, cols, entries, headers, cur = load(demo_csv(today), overrides, is_text=True, today=today)
         source = "Synthetic demo pipeline"
         cur = cur or "$"
-    elif args.csv:
-        deals, cols, entries, headers, cur = load(args.csv, overrides)
-        source = f"`{args.csv.split('/')[-1]}`"
+    elif args.file:
+        deals, cols, entries, headers, cur = load(args.file, overrides, sheet=args.sheet,
+                                                  stage_labels=args.stage_labels, today=today)
+        source = f"`{args.file.replace(chr(92), '/').split('/')[-1]}`"
     else:
-        p.error("give a CSV path, or --demo")
+        p.error("give a .csv or .xlsx path, or --demo")
     if not deals:
         raise SystemExit("The file has no deal rows.")
     cur = args.currency if args.currency is not None else (cur or "")
-    a = analyse(deals, cols, entries, today, args.stale_days, args.stage_order, cur)
-    report = render(a, cols, entries, source, today, args.stale_days, cur)
+
+    reports = []
+    for name, group in split_pipelines(deals, args.pipeline):
+        a = analyse(group, cols, entries, today, args.stale_days, args.stage_order, cur)
+        reports.append({"name": name, "a": a, "cols": cols})
+    multi = len(reports) > 1
+    parts = []
+    for i, r in enumerate(reports):
+        title = f"Pipeline Teardown: {r['name']}" if multi else "Pipeline Teardown"
+        parts.append(render(r["a"], cols, entries, source, today, args.stale_days, cur, title=title,
+                            footer=(i == len(reports) - 1)))
+    report = ("\n---\n\n".join(parts)) if multi else parts[0]
+    if multi:
+        report = (f"_This export holds {len(reports)} pipelines, so each is analysed on its own: "
+                  + ", ".join(f"{r['name']} ({r['a']['counts']['total']})" for r in reports)
+                  + ". Use `--pipeline NAME` for one, or `--pipeline all` to combine._\n\n" + report)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(report)
         print(f"Report written to {args.out}")
-    else:
+    elif not args.html:
         sys.stdout.write(report)
+    if args.html:
+        with open(args.html, "w", encoding="utf-8") as f:
+            f.write(render_html(reports, source, today, args.stale_days, cur))
+        print(f"Interactive report written to {args.html}")
     if args.json:
-        out = {k: v for k, v in a.items() if k not in ("stuck", "all_leaks", "died")}
-        out["died"] = dict(a["died"])
-        out["stuck"] = [{"name": d["name"], "stage": d["stage"], "amount": d["amount"], "owner": d["owner"],
-                         "reasons": d["reasons"]} for d in a["stuck"]]
-        out["columns"] = cols
+        out = [{"pipeline": r["name"], **_jsonable(r["a"]), "columns": cols} for r in reports]
         with open(args.json, "w", encoding="utf-8") as f:
-            json.dump(out, f, indent=2, default=str)
+            json.dump(out if multi else out[0], f, indent=2, default=str)
 
 
 if __name__ == "__main__":
