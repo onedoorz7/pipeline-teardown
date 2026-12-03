@@ -39,8 +39,8 @@ npx skills add onedoorz7/pipeline-teardown
 **No agent at all:** you only need Python 3.8+.
 
 ```
-python3 skills/pipeline-teardown/scripts/teardown.py deals.csv --out report.md --html report.html
-python3 skills/pipeline-teardown/scripts/teardown.py --demo   # try it on synthetic data
+python3 plugin/skills/pipeline-teardown/scripts/teardown.py deals.csv --out report.md --html report.html
+python3 plugin/skills/pipeline-teardown/scripts/teardown.py --demo   # try it on synthetic data
 ```
 
 ## Use

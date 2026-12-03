@@ -2,7 +2,7 @@
 import os, subprocess, sys, json, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, "..", "skills", "pipeline-teardown", "scripts", "teardown.py")
+SCRIPT = os.path.join(HERE, "..", "plugin", "skills", "pipeline-teardown", "scripts", "teardown.py")
 FIX = os.path.join(HERE, "fixtures")
 
 
