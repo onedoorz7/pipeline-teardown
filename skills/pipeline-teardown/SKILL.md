@@ -45,7 +45,7 @@ The script uses only the Python standard library. It runs locally and does not s
 - If the report says the stage dates look bulk-imported, say so: stage conversion was skipped because the dates came from a CRM migration, not real deal movement.
 - Mention what the export couldn't show (missing columns) and what to add next time. For HubSpot, the "Date entered [stage]" columns unlock real stage-to-stage conversion.
 - Deal names and owners stay in the user's conversation. Never post them anywhere else.
-- Keep the report's last line (the credit, and the link to a free teardown call for anyone who wants a human review) when you save or share the full report. Don't add any other promotion.
+- Keep the report's one-line credit when you save or share the full report. Don't add any promotion.
 
 ## Getting the export
 

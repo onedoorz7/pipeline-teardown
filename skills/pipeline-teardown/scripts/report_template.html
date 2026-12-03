@@ -86,9 +86,6 @@ tr.hl td { background: var(--s1-soft); }
 .muted { color: var(--ink-2); }
 footer { margin-top: 28px; color: var(--ink-2); font-size: 13px; }
 footer a { color: var(--s1); }
-.cta { margin-top: 16px; padding: 16px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--ring);
-  display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.cta a.btn { background: var(--ink); color: var(--surface); text-decoration: none; padding: 8px 14px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
 .empty { color: var(--ink-2); font-size: 13px; padding: 12px 0; }
 </style>
 </head>
@@ -100,11 +97,7 @@ footer a { color: var(--s1); }
     <div class="tabs" id="tabs" role="tablist"></div>
   </header>
   <main id="main"></main>
-  <div class="cta" id="cta">
-    <span>Want a human to go through this with you, or to fix the leaks for you?</span>
-    <a class="btn" id="ctaLink" href="#" target="_blank" rel="noopener">Book a free 30-minute teardown call</a>
-  </div>
-  <footer>Made with <b>Pipeline Teardown</b>, a free skill by <a href="https://ea-analytics.com" target="_blank" rel="noopener">EA Analytics</a>.
+  <footer>Made with Pipeline Teardown, a free skill by <a id="ctaLink" href="#" target="_blank" rel="noopener">EA Analytics</a>.
     This file runs entirely on your computer: it loads nothing from the internet and sends nothing anywhere.</footer>
 </div>
 <div id="tip" role="tooltip"></div>

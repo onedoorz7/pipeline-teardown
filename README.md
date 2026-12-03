@@ -87,11 +87,9 @@ CSV and XLSX both work, including Salesforce reports exported with their title r
 
 It has been run on real HubSpot (API export, 4 pipelines, 281 deals) and Salesforce (formatted opportunity report, 206 deals) data, which is how v1.1 learned to handle report headers, stage IDs, bulk-imported stage dates and several pipelines in one file. Those files are private and not in this repo. [`tests/`](tests/) holds synthetic files in each CRM's export format; run `python3 tests/run_tests.py` to check them.
 
-## Want a human to look at it?
+## Who made it
 
-This skill is the self-serve version of the free pipeline teardown I do for founders. If you'd like someone to go through your report with you, or to fix the leaks for you, [book a free 30-minute call](https://ea-analytics.com/contact?utm_source=pipeline-teardown&utm_medium=github#book).
-
-Made by [Elisha Amir](https://www.linkedin.com/in/elisha-amir) at [EA Analytics](https://ea-analytics.com): RevOps and pipeline analytics for founder-led B2B teams.
+[Elisha Amir](https://www.linkedin.com/in/elisha-amir) at [EA Analytics](https://ea-analytics.com/?utm_source=pipeline-teardown&utm_medium=github), RevOps and pipeline analytics for founder-led B2B teams. This is the self-serve version of the pipeline teardown I do with founders.
 
 ## License
 

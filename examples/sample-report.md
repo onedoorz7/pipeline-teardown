@@ -1,6 +1,6 @@
 # Pipeline Teardown
 
-_`sample-hubspot-deals.csv` · 140 deals · measured on 2026-12-02 · Pipeline Teardown v1.1.0_
+_`sample-hubspot-deals.csv` · 140 deals · measured on 2026-12-02 · Pipeline Teardown v1.1.1_
 
 ## Headline numbers
 
@@ -97,4 +97,4 @@ Columns used: name → `Deal Name`, stage → `Deal Stage`, amount → `Amount`,
 
 ---
 
-Made with **Pipeline Teardown**, a free skill by [EA Analytics](https://ea-analytics.com). Want a human to go through this with you, or to fix the leaks for you? [Book a free 30-minute teardown call](https://ea-analytics.com/contact?utm_source=pipeline-teardown&utm_medium=skill#book).
+_Made with Pipeline Teardown, a free skill by [EA Analytics](https://ea-analytics.com/?utm_source=pipeline-teardown&utm_medium=skill)._

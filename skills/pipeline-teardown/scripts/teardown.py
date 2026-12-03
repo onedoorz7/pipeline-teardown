@@ -33,8 +33,8 @@ import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
-VERSION = "1.1.0"
-NUDGE_URL = "https://ea-analytics.com/contact?utm_source=pipeline-teardown&utm_medium=skill#book"
+VERSION = "1.1.1"
+NUDGE_URL = "https://ea-analytics.com/?utm_source=pipeline-teardown&utm_medium=skill"
 
 # ----------------------------------------------------------------------------
 # Column detection
@@ -841,8 +841,7 @@ def render(a, cols, entries, source, today, stale_days, cur, title="Pipeline Tea
         return "\n".join(L) + "\n"
     L.append("---")
     L.append("")
-    L.append("Made with **Pipeline Teardown**, a free skill by [EA Analytics](https://ea-analytics.com). "
-             f"Want a human to go through this with you, or to fix the leaks for you? [Book a free 30-minute teardown call]({NUDGE_URL}).")
+    L.append(f"_Made with Pipeline Teardown, a free skill by [EA Analytics]({NUDGE_URL})._")
     return "\n".join(L) + "\n"
 
 
